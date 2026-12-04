@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Toggle the Zephyr (Liqma) shell: stop it if it is running, start it otherwise.
+# Usage: toggle-zephyr [toggle|start|stop|restart|status]      (bind it to a key, for example SUPER+U)
+#
+# Where the shell lives (override with environment variables):
+#   ZEPHYR_DIR   folder with shell.qml        default: ~/Downloads/zephyr/quickshell
+#   ZEPHYR_NAME  config name in ~/.config/quickshell, used only to find an instance started with -c <name>
+set -u
+
+CONFIG_DIR="${ZEPHYR_DIR:-$HOME/Downloads/zephyr/quickshell}"
+CONFIG_DIR="${CONFIG_DIR%/}"
+NAME="${ZEPHYR_NAME:-zephyr}"
+ACTION="${1:-toggle}"
+
+# PIDs of quickshell processes running this config (started with the folder path or with -c <name>)
+pids() {
+    pgrep -af -- "$CONFIG_DIR" 2>/dev/null | awk -v self="$$" '$1 != self && $2 ~ /(^|\/)(qs|quickshell)$/ { print $1 }'
+    pgrep -af -- "-c $NAME( |$)" 2>/dev/null | awk -v self="$$" '$1 != self && $2 ~ /(^|\/)(qs|quickshell)$/ { print $1 }'
+}
+
+running() { [[ -n "$(pids)" ]]; }
+
+start() {
+    if running; then echo "Zephyr shell is already running"; return 0; fi
+    if [[ ! -f "$CONFIG_DIR/shell.qml" ]]; then
+        echo "Config not found: $CONFIG_DIR/shell.qml" >&2
+        exit 2
+    fi
+    command -v qs >/dev/null 2>&1 || { echo "qs (quickshell) is not installed" >&2; exit 3; }
+    # detached from this terminal, no output, never started twice (-n)
+    setsid -f qs -c "$CONFIG_DIR/" -n >/dev/null 2>&1 < /dev/null
+    echo "Zephyr shell started"
+}
+
+stop() {
+    if ! running; then echo "Zephyr shell is not running"; return 0; fi
+
+    # 1) ask quickshell to quit (same selector that started it)
+    qs kill -c "$CONFIG_DIR/" >/dev/null 2>&1 || true
+    for _ in 1 2 3 4 5 6 7 8; do
+        sleep 0.3
+        running || break
+    done
+
+    # 2) still there: SIGTERM
+    if running; then
+        # shellcheck disable=SC2046
+        kill $(pids) 2>/dev/null || true
+        sleep 0.8
+    fi
+
+    # 3) still there: SIGKILL
+    if running; then
+        # shellcheck disable=SC2046
+        kill -9 $(pids) 2>/dev/null || true
+        sleep 0.3
+    fi
+
+    if running; then echo "Could not stop the Zephyr shell" >&2; exit 1; fi
+    echo "Zephyr shell stopped"
+}
+
+case "$ACTION" in
+    toggle)  if running; then stop; else start; fi ;;
+    start)   start ;;
+    stop)    stop ;;
+    restart) stop; sleep 0.4; start ;;
+    status)  if running; then echo "running"; else echo "stopped"; exit 1; fi ;;
+    *)       echo "usage: $(basename "$0") [toggle|start|stop|restart|status]" >&2; exit 64 ;;
+esac
