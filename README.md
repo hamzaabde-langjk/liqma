@@ -112,7 +112,7 @@ This is the whole `setup.sh` (the same file is in the zip):
 set -u
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DEST="${ZEPHYR_DIR:-$HOME/Downloads/zephyr/quickshell}"
+DEST="${ZEPHYR_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/zephyr/quickshell}"
 BASS=ask
 KEYS=yes
 RESTART=yes
